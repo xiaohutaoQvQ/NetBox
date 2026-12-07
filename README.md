@@ -2,7 +2,15 @@
 
 面向 **Apple 芯片 Mac** 的开源桌面通信调试工具。ProbeDock 将 TCP 客户端、TCP 服务端、UDP 和串口通信集中在一个工作台中，方便调试设备、查看报文和复用常用指令。
 
+**[下载最新版本 / Download latest release](https://github.com/xiaohutaoQvQ/ProbeDock/releases/latest)** · [所有版本 / All releases](https://github.com/xiaohutaoQvQ/ProbeDock/releases)
+
+适用于 Apple 芯片 Mac。下载 `macos-arm64.zip`，应用已包含 Java 运行时，使用者无需单独安装 Java。
+
 **ProbeDock** is an open-source communication debugging tool for **macOS on Apple Silicon**. It brings TCP client and server, UDP, and serial connections into one desktop workspace. The packaged app includes its Java runtime; end users do not need to install Java separately.
+
+![ProbeDock 工作台，显示通信日志和报文发送区域](docs/images/probedock-workspace.png)
+
+*工作台界面预览：截图使用隔离环境，未连接真实设备。*
 
 ### Features
 
@@ -22,6 +30,16 @@ For development, macOS on Apple Silicon, Node.js 20+, Java 17 JDK, Maven, Rust, 
 - **桌面体验**：支持明暗主题，记住连接配置、发送草稿和操作台宽度。重新打开应用后需要手动建立连接，循环发送不会自动启动。
 
 文本发送会按所选编码转换为字节；HEX 发送按输入的字节原样发送。使用 GB18030 发送 ZPL 时，请将发送编码设为 GB18030，并确认打印机模板的编码设置和字体与之匹配；模板变量需在发送前替换。
+
+## 下载与安装
+
+1. 打开 [最新版本下载页](https://github.com/xiaohutaoQvQ/ProbeDock/releases/latest)，在 **Assets** 下下载 `ProbeDock-版本号-macos-arm64.zip`；GitHub 自动提供的 Source code 是源码，不是应用安装包。
+2. 解压 ZIP，将 `ProbeDock.app` 拖入“应用程序”文件夹，然后打开。
+3. 首次运行可按下方“快速使用”创建连接。应用内置 Java，无需另行安装。
+
+当前发布版本使用 ad hoc 本地签名，未经过 Apple Developer ID 签名或公证，首次打开时 macOS 可能阻止运行或显示安全提示。请先确认下载来源；如果系统阻止打开可信的应用，可参照 [Apple 官方说明](https://support.apple.com/zh-cn/102445)在“系统设置”中处理。
+
+本项目当前面向 Apple 芯片 Mac，其他处理器及 macOS 版本的兼容性请以实际测试为准。自动化测试不替代真实串口设备测试。
 
 ## 快速使用
 
