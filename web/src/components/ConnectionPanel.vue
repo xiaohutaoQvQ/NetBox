@@ -1,17 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 
-import { sendMsg, state } from "../store";
-import ConnectionCascader from "./ConnectionCascader.vue";
-import { loadConnectionForm, saveConnectionForm } from "../shared/preferences";
 import {
-  isValidTcpProfile, isValidTcpServerProfile, loadTcpProfiles, loadTcpServerProfiles,
-  saveTcpProfiles, saveTcpServerProfiles, type TcpProfile,
-} from "../shared/tcp-profiles";
-import { isValidUdpProfile, loadUdpProfiles, saveUdpProfiles, type UdpProfile } from "../shared/udp-profiles";
-import { isValidSerialProfile, loadSerialProfiles, saveSerialProfiles, type SerialProfile } from "../shared/serial-profiles";
+  closeConnection,
+  kickClient,
+  openConnection,
+  refreshSerialPorts,
+  setPreference,
+  state,
+} from "../stores";
+import AppSelect from "./AppSelect.vue";
+import ConnectionCascader from "./ConnectionCascader.vue";
+import ConnectionConfigDialog from "./ConnectionConfigDialog.vue";
+import { defaultConnectionForm, type ConnectionForm } from "../shared/preferences";
 import type {
+  FrameStrategy,
   SerialParams,
+  StoredProfile,
   TcpClientParams,
   TcpServerParams,
   TransportKind,
@@ -26,12 +31,6 @@ const KIND_LABELS: Record<TransportKind, string> = {
   serial: "串口",
 };
 
-const kindOptions = Object.entries(KIND_LABELS).map(([value, label]) => ({
-  value: value as TransportKind,
-  label,
-}));
-
-/** 主按钮动词随类型走：客户端主动「连接」、服务端「监听」等入、UDP 绑定口「启动」、串口「打开」 */
 const ACTION_LABELS: Record<TransportKind, string> = {
   "tcp-client": "连接",
   "tcp-server": "监听",
@@ -39,237 +38,188 @@ const ACTION_LABELS: Record<TransportKind, string> = {
   serial: "打开",
 };
 
-const BAUD_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
-
-const form = reactive(loadConnectionForm());
-watch(form, (value) => saveConnectionForm(value), { deep: true, flush: "sync" });
-
-// Import the previously saved TCP destination once, so upgrading preserves existing settings.
-const loadedProfiles = loadTcpProfiles();
-const clientProfiles = ref<TcpProfile[]>(loadedProfiles ?? []);
-if (loadedProfiles === null && isValidTcpProfile({ name: "当前配置", host: form.host, port: form.port })) {
-  clientProfiles.value = [{ id: crypto.randomUUID(), name: "当前配置", host: form.host, port: form.port }];
-  saveTcpProfiles(clientProfiles.value);
-}
-const clientSelectedId = ref(clientProfiles.value.find((profile) => profile.host === form.host && profile.port === form.port)?.id ?? "");
-const loadedServerProfiles = loadTcpServerProfiles();
-const serverProfiles = ref<TcpProfile[]>(loadedServerProfiles ?? []);
-if (loadedServerProfiles === null && isValidTcpServerProfile({ name: "当前配置", port: form.listenPort })) {
-  serverProfiles.value = [{ id: crypto.randomUUID(), name: "当前配置", host: "", port: form.listenPort }];
-  saveTcpServerProfiles(serverProfiles.value);
-}
-const serverSelectedId = ref(serverProfiles.value.find((profile) => profile.port === form.listenPort)?.id ?? "");
-type ConnectionProfile = TcpProfile & { remotePort?: number };
-const loadedUdpProfiles = loadUdpProfiles();
-const udpProfiles = ref<UdpProfile[]>(loadedUdpProfiles ?? []);
-if (loadedUdpProfiles === null && isValidUdpProfile({ name: "当前配置", port: form.localPort, remotePort: form.remotePort || 0 })) {
-  udpProfiles.value = [{ id: crypto.randomUUID(), name: "当前配置", host: form.remoteHost, port: form.localPort, remotePort: form.remotePort || 0 }];
-  saveUdpProfiles(udpProfiles.value);
-}
-const udpSelectedId = ref(udpProfiles.value.find((profile) => profile.port === form.localPort && profile.host === form.remoteHost && profile.remotePort === (form.remotePort || 0))?.id ?? "");
-const configKind = ref<TransportKind>(form.kind);
-const isServerProfile = computed(() => configKind.value === "tcp-server");
-const isUdpProfile = computed(() => configKind.value === "udp");
-const profiles = computed<ConnectionProfile[]>({
-  get: () => isUdpProfile.value ? udpProfiles.value : isServerProfile.value ? serverProfiles.value : clientProfiles.value,
-  set: (value) => {
-    if (isUdpProfile.value) udpProfiles.value = value.map((profile) => ({ ...profile, remotePort: profile.remotePort ?? 0 }));
-    else if (isServerProfile.value) serverProfiles.value = value;
-    else clientProfiles.value = value;
-  },
-});
-const selectedProfileId = computed({
-  get: () => isUdpProfile.value ? udpSelectedId.value : isServerProfile.value ? serverSelectedId.value : clientSelectedId.value,
-  set: (value: string) => {
-    if (isUdpProfile.value) udpSelectedId.value = value;
-    else if (isServerProfile.value) serverSelectedId.value = value;
-    else clientSelectedId.value = value;
-  },
-});
-const persistProfiles = (value: ConnectionProfile[]) => isUdpProfile.value
-  ? saveUdpProfiles(value.map((profile) => ({ ...profile, remotePort: profile.remotePort ?? 0 })))
-  : isServerProfile.value ? saveTcpServerProfiles(value) : saveTcpProfiles(value);
-const configDialog = ref<HTMLDialogElement>();
-const configOpener = ref<HTMLElement>();
-const configName = ref<HTMLInputElement>();
-const editingId = ref("");
-const configDraft = reactive({ name: "", host: "", port: 9100, remotePort: 0 });
-const configError = ref("");
-
-function selectProfile(id: string): void {
-  selectedProfileId.value = id;
-  const profile = profiles.value.find((entry) => entry.id === id);
-  if (profile) {
-    if (isUdpProfile.value) {
-      form.localPort = profile.port;
-      form.remoteHost = profile.host;
-      form.remotePort = profile.remotePort ?? 0;
-    } else if (isServerProfile.value) form.listenPort = profile.port;
-    else {
-      form.host = profile.host;
-      form.port = profile.port;
-    }
-  }
-}
-
-function editProfile(profile?: ConnectionProfile): void {
-  editingId.value = profile?.id ?? "";
-  Object.assign(configDraft, profile
-    ? { name: profile.name, host: profile.host, port: profile.port, remotePort: profile.remotePort ?? 0 }
-    : { name: "", host: "", port: isUdpProfile.value ? 9001 : isServerProfile.value ? 9000 : 9100, remotePort: 0 });
-  configError.value = "";
-  void nextTick(() => configName.value?.focus());
-}
-
-function editCurrentKind(): void {
-  if (configKind.value === "serial") {
-    editSerialProfile(serialProfiles.value.find((item) => item.id === serialSelectedId.value));
-    if (state.wsReady) refreshSerialPorts();
-  } else {
-    editProfile(profiles.value.find((profile) => profile.id === selectedProfileId.value));
-  }
-}
-function showConfig(opener?: HTMLElement): void {
-  configOpener.value = opener;
-  configKind.value = form.kind;
-  editCurrentKind();
-  configDialog.value?.showModal();
-}
-defineExpose({ showConfig });
-
-function closeConfig(): void {
-  configDialog.value?.close();
-}
-
-function saveProfile(): void {
-  const values = { name: configDraft.name.trim(), host: configDraft.host.trim(), port: Number(configDraft.port) };
-  const udpValues = { ...values, remotePort: Number(configDraft.remotePort) };
-  if (isUdpProfile.value ? !isValidUdpProfile(udpValues) : isServerProfile.value ? !isValidTcpServerProfile(values) : !isValidTcpProfile(values)) {
-    configError.value = isUdpProfile.value ? "请填写配置名称和有效端口（0–65535）。" : isServerProfile.value ? "请填写配置名称和 1–65535 之间的端口。" : "请填写配置名称、地址和 1–65535 之间的端口。";
-    return;
-  }
-  const profile: ConnectionProfile = { id: editingId.value || crypto.randomUUID(), ...(isUdpProfile.value ? udpValues : values) };
-  const next = editingId.value
-    ? profiles.value.map((item) => item.id === editingId.value ? profile : item)
-    : [...profiles.value, profile];
-  if (!persistProfiles(next)) {
-    configError.value = "配置保存失败，请检查应用存储权限。";
-    return;
-  }
-  profiles.value = next;
-  editingId.value = profile.id;
-  configError.value = "";
-  form.kind = configKind.value;
-  selectProfile(profile.id);
-  closeConfig();
-}
-
-function deleteProfile(id: string): void {
-  const next = profiles.value.filter((profile) => profile.id !== id);
-  if (!persistProfiles(next)) {
-    configError.value = "配置删除失败，请检查应用存储权限。";
-    return;
-  }
-  profiles.value = next;
-  if (selectedProfileId.value === id) selectProfile(next[0]?.id ?? "");
-  editProfile(next.find((profile) => profile.id === selectedProfileId.value));
-}
-
-// Serial profiles retain settings even when a device is temporarily disconnected.
-const loadedSerialProfiles = loadSerialProfiles();
-const serialProfiles = ref<SerialProfile[]>(loadedSerialProfiles ?? []);
-const previousSerial = {
-  name: "当前配置", path: form.serialPath, baudRate: form.baudRate, dataBits: form.dataBits,
-  stopBits: form.stopBits, parity: form.parity, flowControl: form.flowControl,
+const ACTIVE_LABELS: Record<TransportKind, string> = {
+  "tcp-client": "已连接",
+  "tcp-server": "监听中",
+  udp: "已启动",
+  serial: "已打开",
 };
-if (loadedSerialProfiles === null && isValidSerialProfile(previousSerial)) {
-  serialProfiles.value = [{ id: crypto.randomUUID(), ...previousSerial }];
-  saveSerialProfiles(serialProfiles.value);
-}
-const serialSelectedId = ref(serialProfiles.value.find((item) =>
-  item.path === form.serialPath && item.baudRate === form.baudRate && item.dataBits === form.dataBits &&
-  item.stopBits === form.stopBits && item.parity === form.parity && item.flowControl === form.flowControl,
-)?.id ?? "");
-const serialName = ref<HTMLInputElement>();
-const serialEditingId = ref("");
-const serialError = ref("");
-const serialDraft = reactive({ name: "", path: "", baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: false });
 
-function selectSerialProfile(id: string): void {
-  serialSelectedId.value = id;
-  const profile = serialProfiles.value.find((item) => item.id === id);
-  if (!profile) return;
-  Object.assign(form, { serialPath: profile.path, baudRate: profile.baudRate, dataBits: profile.dataBits,
-    stopBits: profile.stopBits, parity: profile.parity, flowControl: profile.flowControl });
-}
-function editSerialProfile(profile?: SerialProfile): void {
-  serialEditingId.value = profile?.id ?? "";
-  Object.assign(serialDraft, profile
-    ? { name: profile.name, path: profile.path, baudRate: profile.baudRate, dataBits: profile.dataBits,
-        stopBits: profile.stopBits, parity: profile.parity, flowControl: profile.flowControl }
-    : { name: "", path: "", baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: false });
-  serialError.value = "";
-  void nextTick(() => serialName.value?.focus());
-}
-function saveSerialProfile(): void {
-  const values = { ...serialDraft, name: serialDraft.name.trim(), path: serialDraft.path.trim() };
-  if (!isValidSerialProfile(values)) {
-    serialError.value = "请填写配置名称、选择串口并检查通信参数。";
-    return;
+const configDialog = ref<InstanceType<typeof ConnectionConfigDialog>>();
+const form = reactive<ConnectionForm>({ ...defaultConnectionForm });
+const selectedIds = reactive<Record<TransportKind, string>>({
+  "tcp-client": "",
+  "tcp-server": "",
+  udp: "",
+  serial: "",
+});
+
+/** 分帧策略配置 */
+const frameMode = ref<"idle" | "delimiter" | "fixed-length">("idle");
+const delimiterHex = ref("0D 0A");
+const fixedLength = ref(64);
+/** 展开查看客户端列表的 TCP 服务端连接 ID */
+const expandedServerId = ref("");
+/** 防止快速双击重复发起连接 */
+const opening = ref(false);
+
+let hydrated = false;
+
+/** 从本地偏好中恢复上次表单与选中配置 */
+watch(
+  () => state.storageReady,
+  (ready) => {
+    if (!ready || hydrated) return;
+    hydrated = true;
+    const savedForm = state.preferences.connectionForm as Partial<ConnectionForm> | undefined;
+    if (savedForm && typeof savedForm === "object") {
+      Object.assign(form, savedForm);
+    }
+    const savedSelected = state.preferences.selectedProfileIds as Partial<Record<TransportKind, string>> | undefined;
+    if (savedSelected && typeof savedSelected === "object") {
+      Object.assign(selectedIds, savedSelected);
+    }
+    const savedFraming = state.preferences.framingPrefs as
+      | { mode?: "idle" | "delimiter" | "fixed-length"; delimiterHex?: string; fixedLength?: number }
+      | undefined;
+    if (savedFraming) {
+      if (savedFraming.mode) frameMode.value = savedFraming.mode;
+      if (savedFraming.delimiterHex) delimiterHex.value = savedFraming.delimiterHex;
+      if (typeof savedFraming.fixedLength === "number" && savedFraming.fixedLength > 0) {
+        fixedLength.value = savedFraming.fixedLength;
+      }
+    }
+    ensureValidSelection();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => state.profiles,
+  () => ensureValidSelection(),
+  { deep: true },
+);
+
+function ensureValidSelection(): void {
+  for (const kind of ["tcp-client", "tcp-server", "udp", "serial"] as TransportKind[]) {
+    const group = state.profiles.filter((p) => p.kind === kind);
+    if (selectedIds[kind] && group.some((p) => p.id === selectedIds[kind])) continue;
+    selectedIds[kind] = group[0]?.id ?? "";
   }
-  const profile = { id: serialEditingId.value || crypto.randomUUID(), ...values };
-  const next = serialEditingId.value
-    ? serialProfiles.value.map((item) => item.id === serialEditingId.value ? profile : item)
-    : [...serialProfiles.value, profile];
-  if (!saveSerialProfiles(next)) {
-    serialError.value = "配置保存失败，请检查应用存储权限。";
-    return;
-  }
-  serialProfiles.value = next;
-  form.kind = "serial";
-  selectSerialProfile(profile.id);
-  closeConfig();
-}
-function deleteSerialProfile(id: string): void {
-  const next = serialProfiles.value.filter((profile) => profile.id !== id);
-  if (!saveSerialProfiles(next)) {
-    serialError.value = "配置删除失败，请检查应用存储权限。";
-    return;
-  }
-  serialProfiles.value = next;
-  if (serialSelectedId.value === id) selectSerialProfile(next[0]?.id ?? "");
-  editSerialProfile(next.find((profile) => profile.id === serialSelectedId.value));
+  const active = findProfile(form.kind, selectedIds[form.kind]);
+  if (active) applyProfileToForm(active);
 }
 
-const allProfileGroups = computed(() => [
-  { kind: "tcp-client" as const, label: KIND_LABELS["tcp-client"], items: clientProfiles.value.map((p) => ({ id: p.id, label: `${p.name} · ${p.host}:${p.port}` })) },
-  { kind: "tcp-server" as const, label: KIND_LABELS["tcp-server"], items: serverProfiles.value.map((p) => ({ id: p.id, label: `${p.name} · 监听 :${p.port}` })) },
-  { kind: "udp" as const, label: KIND_LABELS.udp, items: udpProfiles.value.map((p) => ({ id: p.id, label: `${p.name} · 本地 :${p.port}` })) },
-  { kind: "serial" as const, label: KIND_LABELS.serial, items: serialProfiles.value.map((p) => ({ id: p.id, label: `${p.name} · ${p.path} @${p.baudRate}` })) },
-]);
+watch(
+  form,
+  () => {
+    if (!hydrated) return;
+    void setPreference("connectionForm", { ...form });
+  },
+  { deep: true },
+);
+
+watch([frameMode, delimiterHex, fixedLength], () => {
+  if (!hydrated) return;
+  void setPreference("framingPrefs", {
+    mode: frameMode.value,
+    delimiterHex: delimiterHex.value,
+    fixedLength: fixedLength.value,
+  });
+});
+
+function findProfile(kind: TransportKind, id: string): StoredProfile | undefined {
+  return state.profiles.find((p) => p.kind === kind && p.id === id);
+}
+
+function applyProfileToForm(profile: StoredProfile): void {
+  const cfg = profile.config;
+  if (profile.kind === "tcp-client") {
+    form.host = String(cfg.host ?? form.host);
+    form.port = Number(cfg.port ?? form.port);
+  } else if (profile.kind === "tcp-server") {
+    form.listenPort = Number(cfg.port ?? form.listenPort);
+  } else if (profile.kind === "udp") {
+    form.localPort = Number(cfg.port ?? form.localPort);
+    form.remoteHost = String(cfg.host ?? "");
+    form.remotePort = Number(cfg.remotePort ?? 0);
+  } else {
+    form.serialPath = String(cfg.path ?? "");
+    form.baudRate = Number(cfg.baudRate ?? 115200);
+    form.dataBits = Number(cfg.dataBits ?? 8);
+    form.stopBits = Number(cfg.stopBits ?? 1);
+    form.parity = String(cfg.parity ?? "none");
+    form.flowControl = Boolean(cfg.flowControl);
+  }
+}
+
+function handleProfileSelected(kind: TransportKind, profileId: string): void {
+  form.kind = kind;
+  selectedIds[kind] = profileId;
+  const profile = findProfile(kind, profileId);
+  if (profile) applyProfileToForm(profile);
+  if (hydrated) {
+    void setPreference("selectedProfileIds", { ...selectedIds });
+  }
+}
+
+const SHORT_KIND_TAGS: Record<TransportKind, string> = {
+  "tcp-client": "TCP",
+  "tcp-server": "监听",
+  udp: "UDP",
+  serial: "串口",
+};
+
+const allProfileGroups = computed(() =>
+  (["tcp-client", "tcp-server", "udp", "serial"] as TransportKind[]).map((kind) => ({
+    kind,
+    label: KIND_LABELS[kind],
+    items: state.profiles
+      .filter((p) => p.kind === kind)
+      .map((p) => formatProfileOption(p)),
+  })),
+);
+
+function formatProfileOption(p: StoredProfile): {
+  id: string;
+  shortLabel: string;
+  subLabel: string;
+  fullLabel: string;
+} {
+  const cfg = p.config;
+  const tag = SHORT_KIND_TAGS[p.kind];
+  let subLabel = "";
+  if (p.kind === "tcp-client") subLabel = `${String(cfg.host ?? "")}:${Number(cfg.port ?? 0)}`;
+  else if (p.kind === "tcp-server") subLabel = `:${Number(cfg.port ?? 0)}`;
+  else if (p.kind === "udp") subLabel = `:${Number(cfg.port ?? 0)}`;
+  else subLabel = `${String(cfg.path ?? "").split("/").pop() || String(cfg.path ?? "")} @${Number(cfg.baudRate ?? 115200)}`;
+
+  return {
+    id: p.id,
+    shortLabel: `[${tag}] ${p.name}`,
+    subLabel,
+    fullLabel: `${KIND_LABELS[p.kind]} · ${p.name} (${subLabel})`,
+  };
+}
+
 const activeProfileKey = computed(() => {
-  const id = form.kind === "serial" ? serialSelectedId.value
-    : form.kind === "udp" ? udpSelectedId.value
-      : form.kind === "tcp-server" ? serverSelectedId.value : clientSelectedId.value;
+  const id = selectedIds[form.kind];
   return id ? `${form.kind}:${id}` : "";
 });
+
 function selectConnection(key: string): void {
-  const separator = key.indexOf(":");
-  const kind = key.slice(0, separator) as TransportKind;
-  const id = key.slice(separator + 1);
-  const group = allProfileGroups.value.find((item) => item.kind === kind);
-  if (!group?.items.some((item) => item.id === id)) return;
-  configKind.value = kind;
-  form.kind = kind;
-  if (kind === "serial") selectSerialProfile(id);
-  else selectProfile(id);
+  const sep = key.indexOf(":");
+  if (sep < 0) return;
+  const kind = key.slice(0, sep) as TransportKind;
+  const id = key.slice(sep + 1);
+  if (!findProfile(kind, id)) return;
+  handleProfileSelected(kind, id);
 }
 
 const connections = computed(() => [...state.connections.values()]);
 
 function describe(): string {
-  const kind = form.kind;
-  switch (kind) {
+  switch (form.kind) {
     case "tcp-client":
       return `${form.host}:${form.port}`;
     case "tcp-server":
@@ -281,23 +231,51 @@ function describe(): string {
   }
 }
 
+const currentLabel = computed(() => `${KIND_LABELS[form.kind]} ${describe()}`);
+
+/** 当前选中的配置是否已经处于活动或连接中状态，防止重复点击产生重复连接 */
+const currentAlreadyActive = computed(() =>
+  connections.value.some(
+    (c) =>
+      c.kind === form.kind &&
+      c.label === currentLabel.value &&
+      (c.state === "connecting" || c.state === "open"),
+  ),
+);
+
+const canOpen = computed(
+  () => Boolean(activeProfileKey.value) && state.wsReady && !opening.value && !currentAlreadyActive.value,
+);
+
+function showConfig(opener?: HTMLElement): void {
+  configDialog.value?.show(form.kind, selectedIds[form.kind], opener);
+}
+defineExpose({ showConfig });
+
+function buildFraming(): FrameStrategy {
+  if (frameMode.value === "delimiter") {
+    return { mode: "delimiter", delimiterHex: delimiterHex.value.trim() || "0A" };
+  }
+  if (frameMode.value === "fixed-length") {
+    return { mode: "fixed-length", length: Math.max(1, Number(fixedLength.value) || 64) };
+  }
+  return { mode: "idle", idleMs: Math.max(30, Number(form.idleMs) || 300) };
+}
+
 function buildParams(): TransportParams {
-  const kind = form.kind;
-  switch (kind) {
+  const framing = buildFraming();
+  switch (form.kind) {
     case "tcp-client":
-      return {
-        host: form.host,
-        port: Number(form.port),
-        idleMs: form.idleMs,
-      } satisfies TcpClientParams;
+      return { host: form.host, port: Number(form.port), idleMs: form.idleMs, framing } satisfies TcpClientParams;
     case "tcp-server":
-      return { port: Number(form.listenPort), idleMs: form.idleMs } satisfies TcpServerParams;
+      return { port: Number(form.listenPort), idleMs: form.idleMs, framing } satisfies TcpServerParams;
     case "udp":
       return {
         localPort: Number(form.localPort),
         remoteHost: form.remoteHost.trim() || undefined,
         remotePort: form.remotePort ? Number(form.remotePort) : undefined,
         idleMs: form.idleMs,
+        framing,
       } satisfies UdpParams;
     case "serial":
       return {
@@ -308,182 +286,261 @@ function buildParams(): TransportParams {
         parity: form.parity as "none" | "even" | "odd",
         flowControl: form.flowControl,
         idleMs: form.idleMs,
+        framing,
       } satisfies SerialParams;
   }
 }
 
-function open(): void {
+async function open(): Promise<void> {
+  if (!state.wsReady) {
+    state.lastError = "通信内核尚未就绪，请稍候重试";
+    return;
+  }
+  if (opening.value || currentAlreadyActive.value) return;
   if (form.kind === "serial" && !form.serialPath) {
     state.lastError = "请先选择串口";
     return;
   }
+  opening.value = true;
   const id = crypto.randomUUID();
+  const label = currentLabel.value;
   state.connections.set(id, {
     id,
     kind: form.kind,
-    label: `${KIND_LABELS[form.kind]} ${describe()}`,
+    label,
     state: "connecting",
+    clients: [],
   });
-  sendMsg({ t: "open", id, kind: form.kind, params: buildParams() });
+  try {
+    const ok = await openConnection({ id, kind: form.kind, params: buildParams() });
+    if (!ok) {
+      state.connections.delete(id);
+    }
+  } finally {
+    opening.value = false;
+  }
 }
 
 function close(id: string): void {
-  sendMsg({ t: "close", id });
-  state.connections.delete(id);
+  if (expandedServerId.value === id) expandedServerId.value = "";
+  void closeConnection(id);
 }
 
-function refreshSerialPorts(): void {
-  sendMsg({ t: "serial-list" });
+function toggleClientList(id: string): void {
+  expandedServerId.value = expandedServerId.value === id ? "" : id;
 }
 
-/* 切到串口类型时自动枚举一次——省掉「先点刷新才知道有没有设备」 */
 watch(
   [() => form.kind, () => state.wsReady],
   ([kind, ready]) => {
-    if (kind === "serial" && ready) refreshSerialPorts();
+    if (kind === "serial" && ready) void refreshSerialPorts();
   },
   { immediate: true },
 );
 </script>
 
 <template>
-  <!-- 连接条：操作带的第一阶段——类型 → 参数 → 打开，从左到右就是依赖顺序 -->
   <section class="conn" aria-label="连接配置">
-    <span class="section-label">连接</span>
-    <ConnectionCascader :model-value="activeProfileKey" :groups="allProfileGroups" @update:model-value="selectConnection" />
+    <div class="conn-controls">
+      <span class="section-label">连接</span>
+      <ConnectionCascader :model-value="activeProfileKey" :groups="allProfileGroups" @update:model-value="selectConnection" />
 
-    <label class="idle" title="空闲超过该时长即切帧，联调按帧看日志时用">
-      <input v-model.number="form.idleMs" class="num" type="number" min="30" step="50" />
-      <span class="dim">ms 切帧</span>
-    </label>
+      <div class="framing-group" title="数据接收切帧策略">
+        <AppSelect
+          v-model="frameMode"
+          class="frame-select"
+          title="切帧策略"
+          :options="[
+            { value: 'idle', label: '空闲切帧' },
+            { value: 'delimiter', label: '分隔符' },
+            { value: 'fixed-length', label: '定长切帧' },
+          ]"
+        />
+        <template v-if="frameMode === 'idle'">
+          <input v-model.number="form.idleMs" class="num" type="number" min="30" step="50" aria-label="空闲时长毫秒" />
+          <span class="dim">ms</span>
+        </template>
+        <template v-else-if="frameMode === 'delimiter'">
+          <input v-model="delimiterHex" class="delim" type="text" placeholder="0D 0A" aria-label="分隔符 HEX" />
+        </template>
+        <template v-else>
+          <input v-model.number="fixedLength" class="num" type="number" min="1" max="65536" aria-label="固定字节长度" />
+          <span class="dim">B</span>
+        </template>
+      </div>
 
-    <button class="primary" :disabled="!activeProfileKey" @click="open">{{ ACTION_LABELS[form.kind] }}</button>
+      <button
+        class="primary conn-action"
+        :disabled="!canOpen"
+        :title="!state.wsReady ? '通信内核初始化中' : currentAlreadyActive ? '该连接已建立' : ''"
+        @click="open"
+      >
+        {{ currentAlreadyActive ? ACTIVE_LABELS[form.kind] : ACTION_LABELS[form.kind] }}
+      </button>
+    </div>
 
-    <span class="spacer" />
-    <span v-for="c in connections" :key="c.id" class="chip" :title="c.state">
-      <span class="dot" :class="c.state" /> {{ c.label }}
-      <button class="x" :aria-label="`断开 ${c.label}`" title="断开" @click="close(c.id)">✕</button>
-    </span>
-    <Teleport to="body">
-      <dialog ref="configDialog" class="config-dialog" aria-labelledby="config-title" @close="configOpener?.focus()">
-        <div class="config-heading">
-          <div><h2 id="config-title">连接配置</h2><p>选择连接类型，管理常用配置。</p></div>
-          <button type="button" aria-label="关闭连接配置" @click="closeConfig">✕</button>
-        </div>
-        <label class="config-type">连接类型
-          <select v-model="configKind" @change="editCurrentKind">
-            <option v-for="option in kindOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
-        </label>
-        <div v-if="configKind !== 'serial'" class="config-body">
-          <div class="config-list">
-            <div class="list-heading"><strong>已保存</strong><button type="button" @click="editProfile()">＋ 新增</button></div>
-            <p v-if="profiles.length === 0" class="empty-list">还没有配置，点击新增。</p>
-            <div v-for="profile in profiles" :key="profile.id" class="profile-row" :class="{ selected: editingId === profile.id }">
-              <button type="button" class="profile-item" @click="editProfile(profile)">
-                <strong>{{ profile.name }}</strong><span>{{ isUdpProfile ? `本地 :${profile.port}${profile.host ? ` → ${profile.host}${profile.remotePort ? `:${profile.remotePort}` : ''}` : ''}` : isServerProfile ? `监听 :${profile.port}` : `${profile.host}:${profile.port}` }}</span>
-              </button>
-              <button type="button" class="delete-profile" :aria-label="`删除配置 ${profile.name}`" title="删除配置" @click="deleteProfile(profile.id)">✕</button>
-            </div>
+    <div v-if="connections.length > 0" class="conn-active">
+      <div v-for="c in connections" :key="c.id" class="chip-wrap">
+        <span class="chip" :title="c.detail || c.state">
+          <span class="dot" :class="c.state" />
+          <span class="chip-label">{{ c.label }}</span>
+          <button
+            v-if="c.kind === 'tcp-server'"
+            type="button"
+            class="clients-badge"
+            title="查看或管理在线客户端"
+            @click="toggleClientList(c.id)"
+          >
+            {{ c.clients.length }} 客户端
+          </button>
+          <button class="x" :aria-label="`断开 ${c.label}`" title="断开" @click="close(c.id)">✕</button>
+        </span>
+        <div v-if="c.kind === 'tcp-server' && expandedServerId === c.id" class="clients-pop">
+          <div class="clients-pop-head">
+            <strong>在线客户端（{{ c.clients.length }}）</strong>
+            <button type="button" class="x" @click="expandedServerId = ''">✕</button>
           </div>
-          <form class="config-form" @submit.prevent="saveProfile">
-            <h3>{{ editingId ? '编辑配置' : '新增配置' }}</h3>
-            <label>配置名称<input ref="configName" v-model="configDraft.name" maxlength="80" placeholder="例如：标签打印机" /></label>
-            <label v-if="!isServerProfile">{{ isUdpProfile ? '远端地址（可空）' : '地址' }}<input v-model="configDraft.host" maxlength="255" placeholder="例如：192.168.1.100" /></label>
-            <label>{{ isUdpProfile ? '本地端口' : isServerProfile ? '监听端口' : '端口' }}<input v-model.number="configDraft.port" type="number" :min="isUdpProfile ? 0 : 1" max="65535" /></label>
-            <label v-if="isUdpProfile">远端端口（可空）<input v-model.number="configDraft.remotePort" type="number" min="0" max="65535" placeholder="未指定" /></label>
-            <p v-if="isUdpProfile" class="config-help">未同时填写远端地址和端口时，发送到最近收到数据的对端。</p>
-            <p v-if="configError" class="config-error" role="alert">{{ configError }}</p>
-            <div class="config-actions"><button type="button" @click="closeConfig">取消</button><button type="submit" class="primary">保存并选择</button></div>
-          </form>
-        </div>
-        <div v-else class="config-body">
-          <div class="config-list">
-            <div class="list-heading"><strong>已保存</strong><button type="button" @click="editSerialProfile()">＋ 新增</button></div>
-            <p v-if="serialProfiles.length === 0" class="empty-list">还没有配置，点击新增。</p>
-            <div v-for="profile in serialProfiles" :key="profile.id" class="profile-row" :class="{ selected: serialEditingId === profile.id }">
-              <button type="button" class="profile-item" @click="editSerialProfile(profile)"><strong>{{ profile.name }}</strong><span>{{ profile.path }} · {{ profile.baudRate }}</span></button>
-              <button type="button" class="delete-profile" :aria-label="`删除配置 ${profile.name}`" title="删除配置" @click="deleteSerialProfile(profile.id)">✕</button>
-            </div>
+          <p v-if="c.clients.length === 0" class="dim">暂无客户端连入</p>
+          <div v-for="peer in c.clients" :key="peer.clientId" class="client-row">
+            <span class="peer-addr">{{ peer.addr }}</span>
+            <button type="button" class="kick-btn" @click="kickClient(c.id, peer.clientId)">断开</button>
           </div>
-          <form class="config-form" @submit.prevent="saveSerialProfile">
-            <h3>{{ serialEditingId ? '编辑配置' : '新增配置' }}</h3>
-            <label>配置名称<input ref="serialName" v-model="serialDraft.name" maxlength="80" placeholder="例如：串口设备" /></label>
-            <label>串口设备
-              <div class="serial-device">
-                <select v-model="serialDraft.path" aria-label="串口设备">
-                  <option value="" disabled>{{ state.serialPorts.length ? '选择串口…' : '未检测到串口设备' }}</option>
-                  <option v-if="serialDraft.path && !state.serialPorts.some((port) => port.path === serialDraft.path)" :value="serialDraft.path">{{ serialDraft.path }}（未检测到）</option>
-                  <option v-for="port in state.serialPorts" :key="port.path" :value="port.path">{{ port.path }}{{ port.manufacturer ? ` (${port.manufacturer})` : '' }}</option>
-                </select>
-                <button type="button" @click="refreshSerialPorts">刷新</button>
-              </div>
-            </label>
-            <label>波特率<select v-model.number="serialDraft.baudRate"><option v-if="!BAUD_RATES.includes(serialDraft.baudRate)" :value="serialDraft.baudRate">{{ serialDraft.baudRate }}</option><option v-for="rate in BAUD_RATES" :key="rate" :value="rate">{{ rate }}</option></select></label>
-            <div class="serial-params">
-              <label>数据位<select v-model.number="serialDraft.dataBits"><option v-for="n in [5, 6, 7, 8]" :key="n" :value="n">{{ n }}</option></select></label>
-              <label>校验<select v-model="serialDraft.parity"><option value="none">无</option><option value="even">偶</option><option value="odd">奇</option></select></label>
-              <label>停止位<select v-model.number="serialDraft.stopBits"><option :value="1">1</option><option :value="2">2</option></select></label>
-            </div>
-            <label class="serial-flow"><input v-model="serialDraft.flowControl" type="checkbox" /> 硬件流控</label>
-            <p v-if="serialError" class="config-error" role="alert">{{ serialError }}</p>
-            <div class="config-actions"><button type="button" @click="closeConfig">取消</button><button type="submit" class="primary">保存并选择</button></div>
-          </form>
         </div>
-      </dialog>
-    </Teleport>
+      </div>
+    </div>
+
+    <ConnectionConfigDialog ref="configDialog" @selected="handleProfileSelected" />
   </section>
 </template>
 
 <style scoped>
 .conn {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--card-shadow);
+}
+.conn-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.conn-action {
+  margin-left: auto;
+  min-width: 64px;
+}
+.conn-active {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
+  padding-top: 8px;
+  border-top: 1px solid var(--separator);
 }
-.kind {
-  flex-shrink: 0;
+.section-label {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  margin-right: 2px;
+  white-space: nowrap;
 }
-.host {
-  width: 170px;
-}
-.num {
-  width: 80px;
-}
-.num-sel {
-  width: 90px;
-}
-.port-sel {
-  max-width: 230px;
-  min-width: 140px;
-}
-.idle {
-  display: flex;
+.framing-group {
+  display: inline-flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
 }
-.spacer {
-  flex: 1;
+.frame-select {
+  width: 102px;
+}
+.num {
+  width: 64px;
+}
+.delim {
+  width: 72px;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+}
+.chip-wrap {
+  position: relative;
 }
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  max-width: 100%;
   font-size: 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 2px 8px;
+  border-radius: 8px;
+  padding: 3px 6px 3px 10px;
   background: var(--panel-2);
+}
+.chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clients-badge {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 11px;
+  padding: 1px 6px;
+  min-height: 20px;
+  box-shadow: none;
+}
+.clients-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 230px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.clients-pop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+.client-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 3px 0;
+  border-top: 1px solid var(--separator);
+}
+.peer-addr {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+}
+.kick-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--error);
 }
 .x {
   border: none;
   background: none;
-  padding: 0 0 0 2px;
+  min-height: 22px;
+  min-width: 22px;
+  padding: 2px;
   color: var(--text-dim);
   font-size: 11px;
+  box-shadow: none;
 }
 .x:hover {
   color: var(--error);
@@ -492,6 +549,7 @@ watch(
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  flex-shrink: 0;
   background: var(--text-dim);
 }
 .dot.open {
@@ -500,72 +558,13 @@ watch(
 .dot.error {
   background: var(--error);
 }
-.params-pop {
-  position: relative;
-}
-.params-btn {
+.dim {
+  color: var(--text-dim);
   font-size: 12px;
 }
-/* 弹层皮肤在全局 style.css（.pop/.overlay），这里只补定位与内边距 */
-.pop {
-  top: calc(100% + 6px);
-  left: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  white-space: nowrap;
+@media (max-width: 850px) {
+  .conn {
+    padding: 12px;
+  }
 }
-.pop label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.conn { gap: 8px; padding: 10px 14px; background: var(--panel); }
-.section-label { color: var(--text); font-weight: 700; margin-right: 4px; white-space: nowrap; }
-.chip { max-width: 100%; border-radius: 8px; padding: 2px 6px 2px 9px; }
-.x { min-height: 24px; min-width: 24px; padding: 2px; }
-.pop { min-width: 200px; padding: 14px; }
-
-.conn { background: var(--toolbar); border-color: var(--separator); }
-.section-label { font-size: 12px; font-weight: 650; }
-.chip { border-radius: 6px; background: var(--panel-2); }
-.x { box-shadow: none; }
-
-.config-dialog { width: min(680px, calc(100vw - 32px)); max-height: min(600px, calc(100vh - 32px)); padding: 0; border: 1px solid var(--control-border); border-radius: 12px; color: var(--text); background: var(--panel); box-shadow: var(--shadow-pop); }
-.config-dialog::backdrop { background: rgb(0 0 0 / 45%); }
-.config-heading { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; padding: 20px; border-bottom: 1px solid var(--separator); }
-.config-heading h2 { margin: 0; font-size: 16px; }
-.config-heading p { margin: 5px 0 0; color: var(--text-dim); font-size: 12px; }
-.config-type { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--separator); color: var(--text-dim); }
-.config-type select { min-width: 160px; }
-.config-body { display: grid; grid-template-columns: minmax(180px, 0.9fr) minmax(240px, 1.1fr); min-height: 300px; }
-.config-list { padding: 16px; border-right: 1px solid var(--separator); overflow-y: auto; max-height: 420px; }
-.list-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.list-heading strong { font-size: 12px; }
-.empty-list { color: var(--text-dim); font-size: 12px; }
-.profile-row { display: flex; align-items: center; border-radius: 7px; margin-bottom: 4px; }
-.profile-row.selected { background: var(--panel-2); }
-.profile-item { display: flex; flex-direction: column; align-items: flex-start; flex: 1; min-width: 0; gap: 2px; padding: 8px; background: transparent; border: 0; box-shadow: none; text-align: left; }
-.profile-item strong, .profile-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.profile-item span { font-size: 11px; color: var(--text-dim); }
-.delete-profile { flex-shrink: 0; border: 0; box-shadow: none; background: transparent; color: var(--text-dim); }
-.config-form { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
-.config-form h3 { font-size: 13px; margin: 0 0 2px; }
-.config-form label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
-.config-help { margin: 0; color: var(--text-dim); font-size: 12px; }
-.config-error { color: var(--error); margin: 0; font-size: 12px; }
-.config-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; padding-top: 6px; }
-@media (max-width: 560px) { .config-body { display: block; } .config-list { border-right: 0; border-bottom: 1px solid var(--separator); max-height: 150px; } }
-
-.serial-device { display: flex; gap: 8px; }
-.serial-device select { flex: 1; min-width: 0; }
-.serial-params { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.config-form label.serial-flow { flex-direction: row; align-items: center; }
-
-.conn { padding: 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: var(--card-shadow); }
-.section-label { font-size: 15px; }
-@media (max-width: 850px) { .conn { padding: 12px; } }
 </style>

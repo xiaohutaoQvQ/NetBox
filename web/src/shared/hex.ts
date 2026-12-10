@@ -41,8 +41,8 @@ export function decodeText(bytes: Uint8Array, encoding: "utf-8" | "gbk" | "gb180
 }
 
 /**
- * 文本 → 字节。GBK 和 GB18030 编码由 Java 内核处理；
- * 本函数仅支持 UTF-8，供 web 侧本地预览用。
+ * 文本 → 字节。GBK 和 GB18030 编码由 Rust 内核处理；
+ * 本函数仅支持 UTF-8，供 web 侧本地预览与校验计算用。
  */
 export function encodeUtf8(text: string): Uint8Array {
   return new TextEncoder().encode(text);

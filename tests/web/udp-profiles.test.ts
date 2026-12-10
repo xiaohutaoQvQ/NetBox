@@ -31,9 +31,9 @@ test("UDP 配置校验端口、损坏数据和存储失败", () => {
     assert.equal(isValidUdpProfile({ ...valid, remotePort: port }), false);
   }
   const storage = memoryStorage();
-  storage.setItem("commprobe.udp-profiles", "{bad");
+  storage.setItem("netbox.udp-profiles", "{bad");
   assert.deepEqual(loadUdpProfiles(storage), []);
-  storage.setItem("commprobe.udp-profiles", JSON.stringify([{ id: "good", ...valid, host: "" }, { id: "bad", ...valid, host: "", port: -1 }]));
+  storage.setItem("netbox.udp-profiles", JSON.stringify([{ id: "good", ...valid, host: "" }, { id: "bad", ...valid, host: "", port: -1 }]));
   assert.deepEqual(loadUdpProfiles(storage), [{ id: "good", ...valid, host: "" }]);
   assert.equal(saveUdpProfiles([], { setItem: () => { throw new Error("denied"); } }), false);
 });

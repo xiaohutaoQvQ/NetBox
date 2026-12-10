@@ -1,0 +1,126 @@
+name: Build and release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify versions and tests
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libudev-dev pkg-config
+
+      - name: Validate release tag and component versions
+        run: python3 scripts/check-release-version.py "${{ github.ref_name }}"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run checks and tests
+        run: |
+          npm run lint
+          npm run typecheck
+          npm run test:web
+          npm run test:rust
+          npm run clippy
+
+  release:
+    needs: verify
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x86_64
+            platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: "--target x86_64-pc-windows-msvc --bundles nsis"
+          - name: macOS Intel
+            platform: macos-15-intel
+            target: x86_64-apple-darwin
+            args: "--target x86_64-apple-darwin --bundles app,dmg"
+          - name: macOS Apple Silicon
+            platform: macos-15
+            target: aarch64-apple-darwin
+            args: "--target aarch64-apple-darwin --bundles app,dmg"
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Resolve updater signing build args
+        id: updater_cfg
+        shell: bash
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          BASE_ARGS="${{ matrix.args }}"
+          if [ "$HAS_SIGNING_KEY" = "true" ]; then
+            echo "args=${BASE_ARGS} --config src-tauri/tauri.updater.conf.json" >> "$GITHUB_OUTPUT"
+            echo "include_updater_json=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::未配置 TAURI_SIGNING_PRIVATE_KEY，本次发版将跳过在线更新签名产物与 latest.json 生成。"
+            echo "args=${BASE_ARGS}" >> "$GITHUB_OUTPUT"
+            echo "include_updater_json=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and upload release assets
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: NetBox ${{ github.ref_name }}
+          releaseBody: |
+            NetBox 跨平台桌面通信调试工具发布包（纯 Rust + Tauri 2 + SQLite，零外部运行时依赖）。
+
+            ### 下载指引
+            - **macOS（Apple Silicon M 系列）**：下载 `NetBox_*_aarch64.dmg`
+            - **macOS（Intel 芯片）**：下载 `NetBox_*_x64.dmg`
+            - **Windows（64 位）**：下载 `NetBox_*_x64-setup.exe`
+
+            > 注：`*.app.tar.gz`、`*.sig`、`latest.json` 为应用内自动更新与签名校验文件，无需手动下载。
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: ${{ steps.updater_cfg.outputs.include_updater_json == 'true' }}
+          args: ${{ steps.updater_cfg.outputs.args }}

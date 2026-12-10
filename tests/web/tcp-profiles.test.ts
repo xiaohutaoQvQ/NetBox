@@ -30,9 +30,9 @@ test("TCP 配置拒绝空名称、空地址及非法端口，并安全处理损�
     assert.equal(isValidTcpProfile(invalid), false);
   }
   const storage = memoryStorage();
-  storage.setItem("commprobe.tcp-client-profiles", "{bad json");
+  storage.setItem("netbox.tcp-client-profiles", "{bad json");
   assert.deepEqual(loadTcpProfiles(storage), []);
-  storage.setItem("commprobe.tcp-client-profiles", JSON.stringify([{ id: "ok", ...valid }, { id: "bad", ...valid, port: 0 }]));
+  storage.setItem("netbox.tcp-client-profiles", JSON.stringify([{ id: "ok", ...valid }, { id: "bad", ...valid, port: 0 }]));
   assert.deepEqual(loadTcpProfiles(storage), [{ id: "ok", ...valid }]);
   assert.equal(saveTcpProfiles([], { setItem: () => { throw new Error("denied"); } }), false);
 });
@@ -53,7 +53,7 @@ test("TCP 服务端配置独立保存，并验证监听端口", () => {
   saveTcpServerProfiles([], storage);
   assert.deepEqual(loadTcpServerProfiles(storage), []);
   assert.deepEqual(loadTcpProfiles(storage), client);
-  storage.setItem("commprobe.tcp-server-profiles", "{bad");
+  storage.setItem("netbox.tcp-server-profiles", "{bad");
   assert.deepEqual(loadTcpServerProfiles(storage), []);
   assert.equal(saveTcpServerProfiles(server, { setItem: () => { throw new Error("denied"); } }), false);
 });

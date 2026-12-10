@@ -1,6 +1,5 @@
 node_modules/
 dist/
-dist-portable/
 coverage/
 *.log
 .DS_Store
@@ -9,10 +8,14 @@ coverage/
 .claude/
 
 # 桌面应用构建产物
-/desktop-backend/target/
 /src-tauri/target/
 /src-tauri/gen/
-/build/
 
 # 本地 IDE 配置
 .idea/
+
+# 显式保留 Rust 集成测试目录，防止被全局 gitignore 规则误忽略
+!src-tauri/tests/
+!src-tauri/tests/**
+!docs/
+!docs/**

@@ -165,8 +165,45 @@ input:not([type="checkbox"]):focus, textarea:focus { border-color: var(--accent)
   --el-border-color-light: var(--border);
   --el-font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif;
 }
-.connection-cascader-popper .el-cascader-menu { min-width: 150px; max-width: min(300px, 48vw); }
-.connection-cascader-popper .el-cascader-node__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connection-cascader-popper.el-popper,
+.app-select-popper.el-popper {
+  border-radius: 10px !important;
+  border: 1px solid var(--control-border) !important;
+  background: var(--panel) !important;
+  box-shadow: var(--shadow-pop) !important;
+  overflow: hidden;
+}
+.connection-cascader-popper .el-cascader-menu {
+  min-width: 150px;
+  max-width: min(320px, 50vw);
+  border-right-color: var(--separator);
+}
+.connection-cascader-popper .el-cascader-menu__list {
+  padding: 5px;
+}
+.connection-cascader-popper .el-cascader-node {
+  border-radius: 6px;
+  padding: 0 10px;
+  min-height: 32px;
+  line-height: 32px;
+  font-size: 13px;
+  color: var(--text);
+}
+.connection-cascader-popper .el-cascader-node:not(.is-disabled):hover,
+.connection-cascader-popper .el-cascader-node:not(.is-disabled):focus {
+  background: var(--panel-2);
+}
+.connection-cascader-popper .el-cascader-node.is-active,
+.connection-cascader-popper .el-cascader-node.in-active-path {
+  color: var(--accent);
+  font-weight: 600;
+  background: var(--accent-soft);
+}
+.connection-cascader-popper .el-cascader-node__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Element Plus controls use the same compact macOS surfaces as the workbench. */
 :root[data-theme] {
@@ -184,11 +221,35 @@ input:not([type="checkbox"]):focus, textarea:focus { border-color: var(--accent)
 .el-input__wrapper { background: var(--control); border-radius: var(--radius-s); box-shadow: 0 0 0 1px var(--control-border) inset, var(--control-shadow); }
 .el-input__wrapper.is-focus { box-shadow: 0 0 0 2px var(--accent) inset; }
 .el-input .el-input__inner, .el-select .el-select__input { min-height: 0; padding: 0; border: 0; outline: 0; background: transparent; box-shadow: none; color: var(--text); }
-.el-select-dropdown__item { font-size: 13px; }
-.app-select-popper { max-width: min(380px, calc(100vw - 24px)); }
+.app-select-popper {
+  min-width: 112px;
+  max-width: min(380px, calc(100vw - 24px));
+}
+.app-select-popper .el-select-dropdown__list {
+  padding: 5px !important;
+  margin: 0 !important;
+}
+.app-select-popper .el-select-dropdown__item {
+  height: 32px;
+  line-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.app-select-popper .el-select-dropdown__item.is-hovering,
+.app-select-popper .el-select-dropdown__item:hover {
+  background: var(--panel-2);
+}
+.app-select-popper .el-select-dropdown__item.is-selected {
+  color: var(--accent);
+  font-weight: 600;
+  background: var(--accent-soft);
+}
 
 
-/* ProbeDock workbench: calm tinted canvas and elevated surfaces. */
+/* NetBox workbench: calm tinted canvas and elevated surfaces. */
 :root {
   --canvas: linear-gradient(125deg, #172235 0%, #1a2932 58%, #18302f 100%);
   --card-shadow: 0 6px 24px rgb(0 0 0 / 16%);

@@ -6,7 +6,7 @@ export interface TcpProfile {
   port: number;
 }
 
-const PROFILES_KEY = "commprobe.tcp-client-profiles";
+const PROFILES_KEY = "netbox.tcp-client-profiles";
 
 type Reader = Pick<Storage, "getItem">;
 type Writer = Pick<Storage, "setItem">;
@@ -38,7 +38,7 @@ export function saveTcpProfiles(profiles: TcpProfile[], storage?: Writer): boole
   } catch { return false; }
 }
 
-const SERVER_PROFILES_KEY = "commprobe.tcp-server-profiles";
+const SERVER_PROFILES_KEY = "netbox.tcp-server-profiles";
 
 export function isValidTcpServerProfile(profile: Pick<TcpProfile, "name" | "port">): boolean {
   return !!profile.name.trim() && Number.isInteger(profile.port) && profile.port >= 1 && profile.port <= 65535;

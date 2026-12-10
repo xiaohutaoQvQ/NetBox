@@ -7,13 +7,18 @@ import {
   checksumHex,
   type ChecksumAlgorithm,
 } from "../shared/checksum";
+import { encodeUtf8, parseHex } from "../shared/hex";
 import AppSelect from "./AppSelect.vue";
 
 const algoOptions = Object.entries(CHECKSUM_ALGORITHMS).map(([value, spec]) => ({
   value: value as ChecksumAlgorithm,
   label: spec.label,
 }));
-import { encodeUtf8, parseHex } from "../shared/hex";
+
+const inputModeOptions = [
+  { value: "hex" as const, label: "HEX" },
+  { value: "text" as const, label: "文本 (UTF-8)" },
+];
 
 const algo = ref<ChecksumAlgorithm>("crc16-modbus");
 const inputMode = ref<"hex" | "text">("hex");
@@ -45,86 +50,119 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <section>
+  <section class="checksum-panel">
     <h2>校验计算器</h2>
-    <div class="row">
-      <label class="field-label">校验算法</label>
-      <AppSelect v-model="algo" :options="algoOptions" title="校验算法" />
+
+    <div class="select-grid">
+      <div class="field">
+        <label class="field-label">校验算法</label>
+        <AppSelect v-model="algo" class="full-select" :options="algoOptions" :fit-input-width="true" title="校验算法" />
+      </div>
+      <div class="field">
+        <label class="field-label">输入格式</label>
+        <AppSelect v-model="inputMode" class="full-select" :options="inputModeOptions" :fit-input-width="true" title="输入格式" />
+      </div>
     </div>
-    <div class="row">
-      <label class="field-label">输入格式</label>
-      <AppSelect
-        v-model="inputMode"
-        title="输入格式"
-        :options="[
-          { value: 'hex', label: 'HEX' },
-          { value: 'text', label: '文本(UTF-8)' },
-        ]"
-      />
-    </div>
-    <div class="row">
+
+    <div class="field">
       <label class="field-label" for="checksum-input">待校验内容</label>
-      <textarea id="checksum-input"
+      <textarea
+        id="checksum-input"
         v-model="input"
         aria-label="待校验内容"
-        rows="3"
-        :placeholder="inputMode === 'hex' ? '01 03 00 00 …' : '待校验文本'"
-      ></textarea>
+        rows="4"
+        :placeholder="inputMode === 'hex' ? '输入 HEX 字节，例如：01 03 00 00 00 02' : '输入待校验文本'"
+      />
     </div>
+
     <div class="result-row">
-      <div class="result-content"><span class="result-label">计算结果</span><code class="result">{{ result || "—" }}</code></div>
+      <div class="result-content">
+        <span class="result-label">计算结果</span>
+        <code class="result">{{ result || "—" }}</code>
+      </div>
       <ElButton :disabled="!result || result.startsWith('⚠')" @click="copy">复制</ElButton>
     </div>
-    <p v-if="wireOrder" class="dim">Modbus 线上序（低字节在前）：{{ wireOrder }}</p>
+
+    <p v-if="wireOrder" class="dim">Modbus 线上序（低字节在前）：<code>{{ wireOrder }}</code></p>
     <p class="dim">{{ CHECKSUM_ALGORITHMS[algo].detail }}</p>
   </section>
 </template>
 
 <style scoped>
+.checksum-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 h2 {
-  margin: 0 0 8px;
-  font-size: 13px;
-  color: var(--accent);
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
 }
-.row {
-  margin-bottom: 6px;
+.select-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 12px;
 }
-.row .app-select {
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.field-label {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.full-select {
   width: 100%;
 }
 textarea {
   width: 100%;
   resize: vertical;
+  background: var(--bg);
+  padding: 8px 10px;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
 }
 .result-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 6px 0;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border-radius: var(--radius-m);
+}
+.result-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.result-label {
+  color: var(--text-dim);
+  font-size: 11px;
 }
 .result {
-  flex: 1;
   font-size: 16px;
   font-weight: 700;
   color: var(--in);
+  font-variant-numeric: tabular-nums;
   word-break: break-all;
 }
 .dim {
   color: var(--text-dim);
   font-size: 12px;
-  margin: 4px 0 0;
+  margin: 0;
 }
-
-h2 { color: var(--text); font-size: 15px; margin-bottom: 14px; }
-.row { margin-bottom: 10px; }
-.field-label { display: block; font-size: 12px; margin-bottom: 5px; }
-textarea { background: var(--bg); padding: 8px; font-family: "SF Mono", Menlo, Consolas, monospace; }
-.result-row { padding: 10px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-m); }
-
-h2 { font-size: 14px; font-weight: 650; }
-.result-row { border: 0; }
-
-.result-content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.result-label { color: var(--text-dim); font-size: 11px; }
-.result { font-variant-numeric: tabular-nums; }
+.dim code {
+  color: var(--text);
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+}
+@media (max-width: 560px) {
+  .select-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

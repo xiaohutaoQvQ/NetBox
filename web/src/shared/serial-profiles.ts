@@ -9,7 +9,7 @@ export interface SerialProfile {
   flowControl: boolean;
 }
 
-const KEY = "commprobe.serial-profiles";
+const KEY = "netbox.serial-profiles";
 type Reader = Pick<Storage, "getItem">;
 type Writer = Pick<Storage, "setItem">;
 

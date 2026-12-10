@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ProbeDock",
-  "version": "0.2.2",
-  "identifier": "com.xiaohutao.commprobe.custom",
+  "productName": "NetBox",
+  "version": "0.4.0",
+  "identifier": "com.prankxcw.netbox",
   "build": {
     "beforeDevCommand": "npm run dev:web",
     "devUrl": "http://localhost:5173",
@@ -12,11 +12,14 @@
   "app": {
     "windows": [
       {
-        "title": "ProbeDock",
+        "title": "NetBox",
         "width": 1200,
         "height": 800,
         "minWidth": 800,
-        "minHeight": 500
+        "minHeight": 500,
+        "center": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       }
     ],
     "security": {
@@ -25,20 +28,23 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "app"
-    ],
-    "resources": {
-      "../desktop-backend/target/commprobe-backend.jar": "backend/commprobe-backend.jar",
-      "../build/java-runtime/": "java-runtime/",
-      "../LICENSE": "licenses/COMM-PROBE-MIT.txt",
-      "../third-party/": "licenses/third-party/"
-    },
+    "targets": ["app", "dmg", "nsis"],
+    "createUpdaterArtifacts": false,
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
-      "icons/icon.icns"
+      "icons/icon.icns",
+      "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI4ODMwRTRBQTFDRjE4QTUKUldTbEdNK2hTZzZES0U3MGU3V1pJSzlWMzhYUFZRRlJEK21UNnd4RzdZdUVXUk1GRWRTYWhLMDgK",
+      "endpoints": [
+        "https://github.com/prank-xcw/NetBox/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

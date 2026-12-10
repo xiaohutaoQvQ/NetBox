@@ -1,7 +1,7 @@
 import type { TextEncoding, TransportKind } from "./protocol";
 
-const CONNECTION_KEY = "commprobe.connection-form";
-const DRAFT_KEY = "commprobe.send-draft";
+const CONNECTION_KEY = "netbox.connection-form";
+const DRAFT_KEY = "netbox.send-draft";
 
 export interface ConnectionForm {
   kind: TransportKind;

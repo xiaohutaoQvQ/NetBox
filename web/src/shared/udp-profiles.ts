@@ -7,7 +7,7 @@ export interface UdpProfile {
   remotePort: number;
 }
 
-const UDP_PROFILES_KEY = "commprobe.udp-profiles";
+const UDP_PROFILES_KEY = "netbox.udp-profiles";
 type Reader = Pick<Storage, "getItem">;
 type Writer = Pick<Storage, "setItem">;
 

@@ -9,11 +9,9 @@ export default tseslint.config(
       "node_modules/**",
       "src-tauri/target/**",
       "src-tauri/gen/**",
-      "build/**",
-      "desktop-backend/target/**",
       "**/dist/**",
       "**/node_modules/**",
-      "web/**", // web 侧由 vue-tsc 类型检查，v0.1 不单独 lint .vue
+      "web/**", // web 侧由 vue-tsc 进行严格类型检查
     ],
   },
   js.configs.recommended,

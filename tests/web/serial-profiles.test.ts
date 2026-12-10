@@ -23,9 +23,9 @@ test("串口配置拒绝无效设备和通信参数，损坏数据不阻止加�
     assert.equal(isValidSerialProfile(value), false);
   }
   const storage = memoryStorage();
-  storage.setItem("commprobe.serial-profiles", "{bad");
+  storage.setItem("netbox.serial-profiles", "{bad");
   assert.deepEqual(loadSerialProfiles(storage), []);
-  storage.setItem("commprobe.serial-profiles", JSON.stringify([profile, { ...profile, id: "bad", dataBits: 9 }]));
+  storage.setItem("netbox.serial-profiles", JSON.stringify([profile, { ...profile, id: "bad", dataBits: 9 }]));
   assert.deepEqual(loadSerialProfiles(storage), [profile]);
   assert.equal(saveSerialProfiles([], { setItem: () => { throw new Error("denied"); } }), false);
 });

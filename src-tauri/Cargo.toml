@@ -1,11 +1,36 @@
 [package]
-name = "probedock"
-version = "0.2.2"
+name = "netbox"
+version = "0.4.0"
 edition = "2021"
+description = "NetBox 跨平台桌面通信调试工具"
+
+[lib]
+name = "netbox_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
+# 为 tauri-plugin-updater 底层 reqwest 合并 socks 特性，确保系统开启 SOCKS5 全局代理时可正常检查与下载更新
+reqwest_updater_socks = { package = "reqwest", version = "0.13", default-features = false, features = ["socks"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
+serialport = "4"
+encoding_rs = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["clock"] }
+dirs = "5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
