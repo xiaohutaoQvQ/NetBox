@@ -3,7 +3,7 @@ use serde::Serialize;
 /// 编译期注入的 GitHub 仓库（格式：owner/repo）；未注入时回落默认仓库
 pub const GITHUB_REPO: &str = match option_env!("NETBOX_GITHUB_REPO") {
     Some(repo) if !repo.is_empty() => repo,
-    _ => "prank-xcw/NetBox",
+    _ => "xiaohutaoQvQ/NetBox",
 };
 
 /// 当前构建渠道对应的 GitHub 仓库根地址（供外链白名单校验）

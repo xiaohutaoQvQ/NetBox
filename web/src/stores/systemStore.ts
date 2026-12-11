@@ -19,7 +19,7 @@ import {
 import { state } from "./state";
 
 const GITHUB_REPO =
-  (import.meta.env.VITE_GITHUB_REPO as string | undefined)?.trim() || "prank-xcw/NetBox";
+  (import.meta.env.VITE_GITHUB_REPO as string | undefined)?.trim() || "xiaohutaoQvQ/NetBox";
 export const RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 
 export async function fetchDataOverview(): Promise<DataOverview | null> {

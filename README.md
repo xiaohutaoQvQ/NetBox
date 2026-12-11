@@ -4,7 +4,7 @@
 
 NetBox 将 TCP 客户端、TCP 服务端、UDP 和串口通信集中在一个轻量级工作台中，方便嵌入式设备联调、网络协议测试、查看报文日志与管理常用指令。
 
-**[下载最新版本](https://github.com/prank-xcw/NetBox/releases/latest)** · [所有版本](https://github.com/prank-xcw/NetBox/releases)
+**[下载最新版本](https://github.com/xiaohutaoQvQ/NetBox/releases/latest)** · [所有版本](https://github.com/xiaohutaoQvQ/NetBox/releases)
 
 ![NetBox 工作台，显示通信日志和报文发送区域](docs/images/netbox-workspace.png)
 
