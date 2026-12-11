@@ -1,4 +1,4 @@
-use std::net::{Ipv4Addr, UdpSocket};
+use std::net::UdpSocket;
 
 pub use crate::models::LocalAddressInfo;
 
@@ -50,6 +50,7 @@ pub fn list_local_addresses() -> Vec<LocalAddressInfo> {
 #[cfg(unix)]
 fn list_unix_interfaces() -> Vec<(String, String, String)> {
     use std::ffi::CStr;
+    use std::net::Ipv4Addr;
 
     let mut out = Vec::new();
     let mut addrs: *mut libc::ifaddrs = std::ptr::null_mut();

@@ -1,7 +1,20 @@
 use serde::Serialize;
 
-/// 官方发布页面地址
-pub const GITHUB_RELEASES_PAGE: &str = "https://github.com/prank-xcw/NetBox/releases";
+/// 编译期注入的 GitHub 仓库（格式：owner/repo）；未注入时回落默认仓库
+pub const GITHUB_REPO: &str = match option_env!("NETBOX_GITHUB_REPO") {
+    Some(repo) if !repo.is_empty() => repo,
+    _ => "prank-xcw/NetBox",
+};
+
+/// 当前构建渠道对应的 GitHub 仓库根地址（供外链白名单校验）
+pub fn github_repo_url() -> String {
+    format!("https://github.com/{GITHUB_REPO}")
+}
+
+/// 当前构建渠道对应的 GitHub Releases 页面地址
+pub fn github_releases_page() -> String {
+    format!("https://github.com/{GITHUB_REPO}/releases")
+}
 
 /// 数据目录与占用大小信息
 #[derive(Debug, Clone, Serialize)]

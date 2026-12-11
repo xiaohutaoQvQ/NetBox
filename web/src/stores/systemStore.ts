@@ -18,7 +18,9 @@ import {
 } from "../services/updaterService";
 import { state } from "./state";
 
-const RELEASES_URL = "https://github.com/prank-xcw/NetBox/releases";
+const GITHUB_REPO =
+  (import.meta.env.VITE_GITHUB_REPO as string | undefined)?.trim() || "prank-xcw/NetBox";
+export const RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 
 export async function fetchDataOverview(): Promise<DataOverview | null> {
   if (!isTauriEnv()) return null;

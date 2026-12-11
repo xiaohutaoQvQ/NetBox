@@ -37,9 +37,9 @@ pub fn parse_hex(value: &str) -> Result<Vec<u8>, String> {
     }
     let mut bytes = Vec::with_capacity(compact.len() / 2);
     let raw = compact.as_bytes();
-    for pair in raw.chunks_exact(2) {
-        let hi = hex_nibble(pair[0])?;
-        let lo = hex_nibble(pair[1])?;
+    for &[hi_ch, lo_ch] in raw.as_chunks::<2>().0 {
+        let hi = hex_nibble(hi_ch)?;
+        let lo = hex_nibble(lo_ch)?;
         bytes.push((hi << 4) | lo);
     }
     Ok(bytes)

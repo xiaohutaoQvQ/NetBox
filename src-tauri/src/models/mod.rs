@@ -16,5 +16,6 @@ pub use transport::{
     MAX_FRAME_BYTES, MIN_IDLE_MS,
 };
 pub use updater::{
-    DataOverview, UpdateCheckResult, UpdateInstallResult, UpdateProgressEvent, GITHUB_RELEASES_PAGE,
+    github_releases_page, github_repo_url, DataOverview, UpdateCheckResult, UpdateInstallResult,
+    UpdateProgressEvent, GITHUB_REPO,
 };

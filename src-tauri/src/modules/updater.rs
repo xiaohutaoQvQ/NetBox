@@ -7,7 +7,7 @@ use tokio::sync::Mutex;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    UpdateCheckResult, UpdateInstallResult, UpdateProgressEvent, APP_VERSION, GITHUB_RELEASES_PAGE,
+    github_releases_page, UpdateCheckResult, UpdateInstallResult, UpdateProgressEvent, APP_VERSION,
 };
 
 /// 官方签名在线更新服务（基于 tauri-plugin-updater + Ed25519 公钥验签）
@@ -40,7 +40,7 @@ impl UpdaterService {
                 current_version: APP_VERSION.to_string(),
                 latest_version: Some(APP_VERSION.to_string()),
                 has_update: false,
-                release_url: GITHUB_RELEASES_PAGE.to_string(),
+                release_url: github_releases_page(),
                 release_notes: None,
                 pub_date: None,
                 can_auto_install: false,
@@ -58,7 +58,8 @@ impl UpdaterService {
             .map(str::to_string);
         let pub_date = update.date.map(|d| d.to_string());
         let release_url = format!(
-            "{GITHUB_RELEASES_PAGE}/tag/v{}",
+            "{}/tag/v{}",
+            github_releases_page(),
             latest_version.trim_start_matches('v')
         );
 
@@ -248,8 +249,12 @@ fn calc_progress_percent(downloaded: u64, total: u64) -> u8 {
 /// 将底层更新插件错误信息转换为清晰的中文提示
 fn format_updater_error(raw: &str) -> String {
     let lower = raw.to_ascii_lowercase();
-    if lower.contains("404") || lower.contains("not found") {
-        return "远端暂未发布在线更新清单（latest.json），请确认已发布包含签名产物的 Release，或前往 GitHub 手动下载".to_string();
+    if lower.contains("404")
+        || lower.contains("not found")
+        || lower.contains("valid release json")
+        || lower.contains("release json")
+    {
+        return "远端暂未发布在线更新清单（latest.json），请确认仓库已配置签名密钥并发布带签名产物的 Release，或前往 GitHub 手动下载".to_string();
     }
     if lower.contains("signature") || lower.contains("minisign") || lower.contains("pubkey") {
         return format!("更新包签名校验未通过，已中止安装：{raw}");
@@ -281,6 +286,10 @@ mod tests {
     #[test]
     fn test_format_updater_error_chinese_messages() {
         assert!(format_updater_error("HTTP 404 Not Found").contains("latest.json"));
+        assert!(
+            format_updater_error("Could not fetch a valid release JSON from the remote")
+                .contains("latest.json")
+        );
         assert!(format_updater_error("signature verification failed").contains("签名校验未通过"));
         assert!(format_updater_error("request timed out").contains("超时"));
     }

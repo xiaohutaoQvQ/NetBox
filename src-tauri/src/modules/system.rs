@@ -2,10 +2,13 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::error::{AppError, AppResult};
-use crate::models::DataOverview;
+use crate::models::{github_repo_url, DataOverview};
 
-/// 允许打开的外部链接前缀白名单
-const ALLOWED_EXTERNAL_PREFIXES: &[&str] = &["https://github.com/prank-xcw/NetBox"];
+/// 判断外部链接是否属于当前构建仓库的官方链接
+fn is_allowed_external_url(url: &str) -> bool {
+    let base = github_repo_url();
+    url == base || url.starts_with(&format!("{base}/"))
+}
 
 /// 统计数据目录与主数据库文件大小（含 SQLite WAL/SHM 附属文件）
 pub fn inspect_data_overview(db_path: &Path) -> DataOverview {
@@ -30,10 +33,7 @@ pub fn inspect_data_overview(db_path: &Path) -> DataOverview {
 
 /// 校验并在系统默认浏览器中打开外部链接
 pub fn open_external_url(url: &str) -> AppResult<()> {
-    let allowed = ALLOWED_EXTERNAL_PREFIXES
-        .iter()
-        .any(|prefix| url.starts_with(prefix));
-    if !allowed {
+    if !is_allowed_external_url(url) {
         return Err(AppError::InvalidInput("仅允许打开官方仓库发布链接".to_string()));
     }
     open_target_in_os(url)
@@ -93,6 +93,8 @@ mod tests {
 
     #[test]
     fn test_external_url_whitelist() {
+        assert!(is_allowed_external_url(&format!("{}/releases", github_repo_url())));
+        assert!(!is_allowed_external_url("https://github.com/other/repo/releases"));
         let err = open_external_url("https://evil.example.com/payload").unwrap_err();
         assert!(err.to_string().contains("仅允许打开官方仓库发布链接"));
     }

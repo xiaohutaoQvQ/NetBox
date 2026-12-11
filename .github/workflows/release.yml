@@ -61,8 +61,9 @@ jobs:
             platform: macos-15-intel
             target: x86_64-apple-darwin
             args: "--target x86_64-apple-darwin --bundles app,dmg"
+          # 使用 macos-15-intel 交叉编译 aarch64-apple-darwin，绕开 GitHub 免费 arm64 节点拥堵排队超时问题
           - name: macOS Apple Silicon
-            platform: macos-15
+            platform: macos-15-intel
             target: aarch64-apple-darwin
             args: "--target aarch64-apple-darwin --bundles app,dmg"
 
@@ -86,26 +87,21 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Resolve updater signing build args
+      - name: Prepare repository updater config
         id: updater_cfg
-        shell: bash
         env:
-          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-        run: |
-          BASE_ARGS="${{ matrix.args }}"
-          if [ "$HAS_SIGNING_KEY" = "true" ]; then
-            echo "args=${BASE_ARGS} --config src-tauri/tauri.updater.conf.json" >> "$GITHUB_OUTPUT"
-            echo "include_updater_json=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::未配置 TAURI_SIGNING_PRIVATE_KEY，本次发版将跳过在线更新签名产物与 latest.json 生成。"
-            echo "args=${BASE_ARGS}" >> "$GITHUB_OUTPUT"
-            echo "include_updater_json=false" >> "$GITHUB_OUTPUT"
-          fi
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY || vars.TAURI_SIGNING_PUBLIC_KEY }}
+        run: node scripts/prepare-release-config.mjs
 
       - name: Build and upload release assets
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NETBOX_GITHUB_REPO: ${{ github.repository }}
+          VITE_GITHUB_REPO: ${{ github.repository }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
@@ -123,4 +119,4 @@ jobs:
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: ${{ steps.updater_cfg.outputs.include_updater_json == 'true' }}
-          args: ${{ steps.updater_cfg.outputs.args }}
+          args: ${{ matrix.args }} --config src-tauri/tauri.ci.conf.json
