@@ -324,7 +324,7 @@ onMounted(() => {
         <h2 class="about-name">NetBox</h2>
 
         <div class="about-pills">
-          <span class="pill-item version-tag">v{{ state.serverVersion || "0.4.1" }}</span>
+          <span class="pill-item version-tag">v{{ state.serverVersion || "0.4.2" }}</span>
           <button
             type="button"
             class="pill-item pill-btn"

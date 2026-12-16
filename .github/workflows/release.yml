@@ -100,6 +100,8 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 无 Apple 开发者证书时，对 macOS 应用包进行 ad-hoc 签名。
+          APPLE_SIGNING_IDENTITY: "-"
           NETBOX_GITHUB_REPO: ${{ github.repository }}
           VITE_GITHUB_REPO: ${{ github.repository }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
